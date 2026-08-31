@@ -43,10 +43,17 @@ export async function GET(req: NextRequest) {
       const participants = await roomService.listParticipants(roomName);
 
       // Verifica se o apresentador (publisher) está conectado
-      const hasPublisher = participants.some((p) => p.canPublish || p.identity.startsWith("admin"));
+      const hasPublisher = participants.some(
+        (p) =>
+          p.identity.startsWith("admin") ||
+          (p.permission && p.permission.canPublish) ||
+          (p.tracks && p.tracks.length > 0)
+      );
 
       // Conta quantidade de espectadores
-      const viewerCount = participants.filter((p) => !p.canPublish && !p.identity.startsWith("admin")).length;
+      const viewerCount = participants.filter(
+        (p) => !p.identity.startsWith("admin") && !(p.permission && p.permission.canPublish)
+      ).length;
 
       // Recupera metadados salvos na sala (layout, título)
       let roomMeta: any = {};
