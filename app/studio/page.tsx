@@ -667,8 +667,8 @@ export default function StudioPage() {
               </div>
             ) : (
               <div className="space-y-4">
-                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-center">
-                  <span className="text-xs font-bold text-red-400 uppercase tracking-wider animate-pulse">
+                <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-center">
+                  <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider animate-pulse">
                     ● Transmissão pública ativa
                   </span>
                 </div>

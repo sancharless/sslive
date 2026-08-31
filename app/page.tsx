@@ -183,7 +183,7 @@ export default function PublicLivePage() {
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 rounded-3xl border border-surface-border bg-surface/90 p-6 backdrop-blur-md shadow-xl">
               <div className="space-y-1.5 flex-1">
                 <div className="flex flex-wrap items-center gap-2 mb-1">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-red-500/10 border border-red-500/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-400 animate-pulse">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-400 animate-pulse shadow-sm shadow-emerald-950">
                     ● AO VIVO AGORA
                   </span>
                   {broadcast.started_at && (

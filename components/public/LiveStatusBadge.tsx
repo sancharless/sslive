@@ -13,13 +13,13 @@ export function LiveStatusBadge({ status, className }: LiveStatusBadgeProps) {
     return (
       <div
         className={cn(
-          "inline-flex items-center gap-2 rounded-full bg-red-500/10 border border-red-500/30 px-3 py-1 text-xs font-bold uppercase tracking-wider text-red-400 shadow-lg shadow-red-500/10 select-none",
+          "inline-flex items-center gap-2 rounded-full bg-emerald-500/15 border border-emerald-500/40 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-400 shadow-lg shadow-emerald-500/20 select-none",
           className
         )}
       >
-        <span className="relative flex h-2 w-2">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-          <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
+        <span className="relative flex h-2.5 w-2.5">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500 shadow-[0_0_8px_#10b981]"></span>
         </span>
         <span>AO VIVO</span>
       </div>
