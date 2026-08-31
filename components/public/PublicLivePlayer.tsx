@@ -12,8 +12,7 @@ import {
 } from "livekit-client";
 import { BroadcastLayout } from "@/lib/types";
 import { PlayerControls } from "./PlayerControls";
-import { Monitor, Camera, Radio, Sparkles, KeyRound } from "lucide-react";
-import { Button } from "@/components/ui/Button";
+import { Monitor, Camera, Radio, Loader2, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface PublicLivePlayerProps {
@@ -46,39 +45,42 @@ export function PublicLivePlayer({
   const [volume, setVolume] = useState(0.9);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showAutoplayNotice, setShowAutoplayNotice] = useState(true);
-  const [isLocalDemo, setIsLocalDemo] = useState(false);
 
   // Conexão WebRTC com a sala LiveKit
   useEffect(() => {
     let isCancelled = false;
 
-    // Se for modo demo local (chaves do LiveKit ainda não configuradas no .env.local)
-    if (serverUrl === "wss://demo.local" || !serverUrl || serverUrl.includes("placeholder")) {
-      setIsLocalDemo(true);
-      setConnectionState(ConnectionState.Connected);
+    if (!token || !serverUrl || serverUrl === "wss://demo.local") {
       return;
     }
 
     const lkRoom = new Room({
       adaptiveStream: true,
       dynacast: true,
+      autoSubscribe: true,
     });
 
-    const handleTrackSubscribed = (
+    const attachTrack = (
       track: RemoteTrack,
       publication: RemoteTrackPublication,
       participant: RemoteParticipant
     ) => {
       if (track.kind === Track.Kind.Video) {
-        if (track.source === Track.Source.ScreenShare) {
+        if (
+          track.source === Track.Source.ScreenShare ||
+          publication.trackName?.includes("screen")
+        ) {
           setHasScreenTrack(true);
           if (screenVideoRef.current) {
             track.attach(screenVideoRef.current);
+            screenVideoRef.current.play().catch(() => {});
           }
-        } else if (track.source === Track.Source.Camera) {
+        } else {
+          // Camera
           setHasCameraTrack(true);
           if (cameraVideoRef.current) {
             track.attach(cameraVideoRef.current);
+            cameraVideoRef.current.play().catch(() => {});
           }
         }
       } else if (track.kind === Track.Kind.Audio) {
@@ -91,42 +93,49 @@ export function PublicLivePlayer({
       }
     };
 
-    const handleTrackUnsubscribed = (
+    const detachTrack = (
       track: RemoteTrack,
       publication: RemoteTrackPublication,
       participant: RemoteParticipant
     ) => {
       track.detach();
-      if (track.source === Track.Source.ScreenShare) {
+      if (
+        track.source === Track.Source.ScreenShare ||
+        publication.trackName?.includes("screen")
+      ) {
         setHasScreenTrack(false);
-      } else if (track.source === Track.Source.Camera) {
+      } else {
         setHasCameraTrack(false);
       }
     };
 
-    const handleConnectionStateChange = (state: ConnectionState) => {
+    lkRoom.on(RoomEvent.TrackSubscribed, attachTrack);
+    lkRoom.on(RoomEvent.TrackUnsubscribed, detachTrack);
+    lkRoom.on(RoomEvent.ConnectionStateChanged, (state) => {
       setConnectionState(state);
-      if (state === ConnectionState.Disconnected) {
-        if (onDisconnected) onDisconnected();
+      if (state === ConnectionState.Disconnected && onDisconnected) {
+        onDisconnected();
       }
-    };
-
-    lkRoom.on(RoomEvent.TrackSubscribed, handleTrackSubscribed);
-    lkRoom.on(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed);
-    lkRoom.on(RoomEvent.ConnectionStateChanged, handleConnectionStateChange);
+    });
 
     const connectToRoom = async () => {
       try {
         await lkRoom.connect(serverUrl, token);
-        if (!isCancelled) {
-          setRoom(lkRoom);
-        }
+        if (isCancelled) return;
+
+        setRoom(lkRoom);
+        setConnectionState(ConnectionState.Connected);
+
+        // Anexa tracks de participantes que já estavam conectados
+        lkRoom.remoteParticipants.forEach((participant) => {
+          participant.trackPublications.forEach((pub) => {
+            if (pub.track) {
+              attachTrack(pub.track as RemoteTrack, pub as any, participant);
+            }
+          });
+        });
       } catch (err: any) {
-        console.warn("LiveKit remoto não alcançado, alternando para visualização local:", err);
-        if (!isCancelled) {
-          setIsLocalDemo(true);
-          setConnectionState(ConnectionState.Connected);
-        }
+        console.error("Erro ao conectar à sala LiveKit:", err);
       }
     };
 
@@ -138,7 +147,7 @@ export function PublicLivePlayer({
     };
   }, [token, serverUrl, onDisconnected]);
 
-  // Sincronização de volume
+  // Sincronização de volume em tracks de áudio
   useEffect(() => {
     if (audioContainerRef.current) {
       const audioElements = audioContainerRef.current.querySelectorAll("audio");
@@ -181,60 +190,159 @@ export function PublicLivePlayer({
     >
       <div ref={audioContainerRef} className="hidden" />
 
-      {/* RENDERIZAÇÃO DOS LAYOUTS DE VÍDEO */}
+      {/* Loading de conexão */}
+      {connectionState === ConnectionState.Connecting && (
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-surface-elevated/90 backdrop-blur-md text-white">
+          <Loader2 className="w-10 h-10 animate-spin text-primary-500 mb-3" />
+          <p className="text-sm font-medium text-slate-300">Conectando à transmissão em tempo real...</p>
+        </div>
+      )}
+
+      {/* RENDERIZAÇÃO DOS VÍDEOS */}
       <div className="relative h-full w-full bg-slate-950 flex items-center justify-center overflow-hidden">
-        {/* Caso esteja em modo Local / sem LiveKit Cloud configurado */}
-        {isLocalDemo && !hasScreenTrack && !hasCameraTrack ? (
-          <div className="flex flex-col items-center justify-center p-8 text-center max-w-lg animate-fade-in z-10">
-            <div className="relative mb-5">
-              <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-primary-600/30 via-surface-elevated to-surface border border-primary-500/40 shadow-2xl shadow-primary-900/40 backdrop-blur-md">
-                <Radio className="w-10 h-10 text-primary-400 animate-pulse" />
-              </div>
-              <span className="absolute -top-1.5 -right-1.5 flex h-4 w-4">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-4 w-4 bg-red-500"></span>
-              </span>
-            </div>
-
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-red-500/10 border border-red-500/30 px-3 py-1 text-xs font-bold uppercase tracking-wider text-red-400 mb-3">
-              ● Transmissão Ativa no Estúdio
-            </div>
-
-            <h3 className="text-xl font-bold text-white mb-2">
-              Apresentador transmitindo ao vivo!
-            </h3>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mb-6">
-              O estúdio local está capturando sua tela e áudio com sucesso. Para distribuir o sinal WebRTC para espectadores externos pela internet, configure suas credenciais gratuitas do <strong>LiveKit Cloud</strong> no arquivo <code className="text-primary-300 bg-surface-elevated px-1.5 py-0.5 rounded font-mono text-xs">.env.local</code>.
-            </p>
-
-            <a
-              href="https://cloud.livekit.io"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-primary-600 to-indigo-600 hover:from-primary-500 hover:to-indigo-500 text-white px-5 py-2.5 text-xs font-bold shadow-lg shadow-primary-900/40 transition-transform active:scale-95"
-            >
-              <KeyRound className="w-4 h-4" />
-              <span>Obter chaves gratuitas no LiveKit Cloud</span>
-            </a>
-          </div>
-        ) : (
-          /* Renderização normal dos tracks WebRTC */
-          <div className="relative h-full w-full flex items-center justify-center">
+        {/* LAYOUT 1: Tela em destaque + Webcam PiP */}
+        {layout === "screen-focus" && (
+          <div className="relative h-full w-full flex items-center justify-center bg-black">
             <video
               ref={screenVideoRef}
               autoPlay
               playsInline
+              muted
               className={cn("h-full w-full object-contain bg-black", !hasScreenTrack && "hidden")}
             />
+
+            {!hasScreenTrack && (
+              <div className="flex flex-col items-center justify-center text-slate-500 gap-2">
+                <Monitor className="w-12 h-12 stroke-[1.5]" />
+                <p className="text-xs">Aguardando compartilhamento de tela do apresentador...</p>
+              </div>
+            )}
 
             {/* Webcam PiP */}
             <div
               className={cn(
-                "absolute bottom-16 right-4 z-10 w-44 sm:w-60 md:w-72 aspect-video overflow-hidden rounded-2xl border-2 border-primary-500/40 bg-surface-elevated shadow-2xl backdrop-blur-md transition-all duration-300 hover:scale-105",
+                "absolute bottom-16 right-4 z-10 w-44 sm:w-60 md:w-72 aspect-video overflow-hidden rounded-2xl border-2 border-emerald-500/40 bg-surface-elevated shadow-2xl backdrop-blur-md transition-all duration-300 hover:scale-105",
                 !hasCameraTrack && "hidden"
               )}
             >
-              <video ref={cameraVideoRef} autoPlay playsInline className="h-full w-full object-cover" />
+              <video
+                ref={cameraVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className="h-full w-full object-cover"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* LAYOUT 2: Webcam em destaque + Tela em PiP */}
+        {layout === "camera-focus" && (
+          <div className="relative h-full w-full flex items-center justify-center bg-black">
+            <video
+              ref={cameraVideoRef}
+              autoPlay
+              playsInline
+              muted
+              className={cn("h-full w-full object-cover bg-black", !hasCameraTrack && "hidden")}
+            />
+
+            {!hasCameraTrack && (
+              <div className="flex flex-col items-center justify-center text-slate-500 gap-2">
+                <Camera className="w-12 h-12 stroke-[1.5]" />
+                <p className="text-xs">Aguardando câmera do apresentador...</p>
+              </div>
+            )}
+
+            {/* Tela PiP */}
+            <div
+              className={cn(
+                "absolute bottom-16 right-4 z-10 w-52 sm:w-72 md:w-80 aspect-video overflow-hidden rounded-2xl border-2 border-emerald-500/40 bg-surface-elevated shadow-2xl backdrop-blur-md transition-all duration-300 hover:scale-105",
+                !hasScreenTrack && "hidden"
+              )}
+            >
+              <video
+                ref={screenVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className="h-full w-full object-contain bg-black"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* LAYOUT 3: Somente Tela */}
+        {layout === "screen-only" && (
+          <div className="relative h-full w-full flex items-center justify-center bg-black">
+            <video
+              ref={screenVideoRef}
+              autoPlay
+              playsInline
+              muted
+              className={cn("h-full w-full object-contain bg-black", !hasScreenTrack && "hidden")}
+            />
+            {!hasScreenTrack && (
+              <div className="flex flex-col items-center justify-center text-slate-500 gap-2">
+                <Monitor className="w-12 h-12 stroke-[1.5]" />
+                <p className="text-xs">Aguardando compartilhamento de tela...</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* LAYOUT 4: Somente Câmera */}
+        {layout === "camera-only" && (
+          <div className="relative h-full w-full flex items-center justify-center bg-black">
+            <video
+              ref={cameraVideoRef}
+              autoPlay
+              playsInline
+              muted
+              className={cn("h-full w-full object-cover bg-black", !hasCameraTrack && "hidden")}
+            />
+            {!hasCameraTrack && (
+              <div className="flex flex-col items-center justify-center text-slate-500 gap-2">
+                <Camera className="w-12 h-12 stroke-[1.5]" />
+                <p className="text-xs">Aguardando câmera do apresentador...</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* LAYOUT 5: Lado a Lado */}
+        {layout === "side-by-side" && (
+          <div className="grid grid-cols-1 md:grid-cols-2 h-full w-full gap-2 p-2 bg-black">
+            <div className="relative flex items-center justify-center rounded-2xl overflow-hidden bg-surface-elevated/40 border border-white/5">
+              <video
+                ref={screenVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className={cn("h-full w-full object-contain", !hasScreenTrack && "hidden")}
+              />
+              {!hasScreenTrack && (
+                <div className="flex flex-col items-center text-slate-500 gap-1">
+                  <Monitor className="w-8 h-8" />
+                  <p className="text-[11px]">Tela offline</p>
+                </div>
+              )}
+            </div>
+
+            <div className="relative flex items-center justify-center rounded-2xl overflow-hidden bg-surface-elevated/40 border border-white/5">
+              <video
+                ref={cameraVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className={cn("h-full w-full object-cover", !hasCameraTrack && "hidden")}
+              />
+              {!hasCameraTrack && (
+                <div className="flex flex-col items-center text-slate-500 gap-1">
+                  <Camera className="w-8 h-8" />
+                  <p className="text-[11px]">Câmera offline</p>
+                </div>
+              )}
             </div>
           </div>
         )}
