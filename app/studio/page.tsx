@@ -382,13 +382,18 @@ export default function StudioPage() {
         await room.connect(tokenData.livekitUrl, tokenData.token);
         livekitRoomRef.current = room;
 
-        // Publicar tracks disponíveis (Tela, Câmera, Microfone)
+        // Publicar tracks disponíveis (Tela, Câmera, Microfone) com encoding otimizado
         if (screenStream) {
           const screenVideoTrack = screenStream.getVideoTracks()[0];
           if (screenVideoTrack) {
             await room.localParticipant.publishTrack(screenVideoTrack, {
               name: "screen-video",
               source: Track.Source.ScreenShare,
+              simulcast: false,
+              videoEncoding: {
+                maxBitrate: 2_500_000,
+                maxFramerate: 30,
+              },
             });
           }
           const screenAudioTrack = screenStream.getAudioTracks()[0];
@@ -396,6 +401,7 @@ export default function StudioPage() {
             await room.localParticipant.publishTrack(screenAudioTrack, {
               name: "screen-audio",
               source: Track.Source.ScreenShareAudio,
+              dtx: true,
             });
           }
         }
@@ -406,6 +412,11 @@ export default function StudioPage() {
             await room.localParticipant.publishTrack(cameraTrack, {
               name: "camera-video",
               source: Track.Source.Camera,
+              simulcast: true,
+              videoEncoding: {
+                maxBitrate: 1_200_000,
+                maxFramerate: 30,
+              },
             });
           }
         }
@@ -416,6 +427,7 @@ export default function StudioPage() {
             await room.localParticipant.publishTrack(audioTrack, {
               name: "mic-audio",
               source: Track.Source.Microphone,
+              dtx: true,
             });
           }
         }

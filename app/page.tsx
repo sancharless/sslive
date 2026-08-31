@@ -2,7 +2,7 @@
 
 export const dynamic = "force-dynamic";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { BroadcastState } from "@/lib/types";
 import { PublicLivePlayer } from "@/components/public/PublicLivePlayer";
@@ -11,7 +11,7 @@ import { LiveStatusBadge } from "@/components/public/LiveStatusBadge";
 import { ViewerCounter } from "@/components/public/ViewerCounter";
 import { ShareButton } from "@/components/public/ShareButton";
 import { formatDuration } from "@/lib/utils";
-import { Clock, ShieldCheck, Radio, Sparkles, ExternalLink, Lock } from "lucide-react";
+import { Clock, ShieldCheck, Lock } from "lucide-react";
 import Link from "next/link";
 
 export default function PublicLivePage() {
@@ -21,16 +21,29 @@ export default function PublicLivePage() {
   const [isChecking, setIsChecking] = useState(false);
   const [elapsedTime, setElapsedTime] = useState(0);
 
+  const fetchingTokenRef = useRef(false);
   const supabase = createClient();
 
-  // 1. Busca de Status Inicial e Fallback
+  // 1. Busca de Status da Transmissão
   const fetchBroadcastStatus = useCallback(async () => {
     try {
       setIsChecking(true);
       const res = await fetch("/api/live/status", { cache: "no-store" });
       if (res.ok) {
         const data: BroadcastState = await res.json();
-        setBroadcast(data);
+        setBroadcast((prev) => {
+          // Atualiza apenas se houver mudança real de status ou layout para evitar re-renders desnecessários
+          if (
+            !prev ||
+            prev.status !== data.status ||
+            prev.layout !== data.layout ||
+            prev.viewer_count !== data.viewer_count ||
+            prev.title !== data.title
+          ) {
+            return data;
+          }
+          return prev;
+        });
       }
     } catch (err) {
       console.warn("Erro ao buscar status da transmissão:", err);
@@ -39,42 +52,25 @@ export default function PublicLivePage() {
     }
   }, []);
 
-  // 2. Inscrição em Tempo Real com Supabase Realtime + Polling Suave
+  // 2. Inscrição e Polling Seguro
   useEffect(() => {
     fetchBroadcastStatus();
 
-    // Inscrição Realtime no canal Postgres Changes
-    const channel = supabase
-      .channel("public-broadcast-status")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "broadcasts",
-        },
-        (payload) => {
-          if (payload.new) {
-            setBroadcast(payload.new as BroadcastState);
-          }
-        }
-      )
-      .subscribe();
-
-    // Polling a cada 5 segundos como garantia de sincronia
-    const interval = setInterval(fetchBroadcastStatus, 5000);
+    // Polling a cada 6 segundos para verificar mudanças de status/layout
+    const interval = setInterval(fetchBroadcastStatus, 6000);
 
     return () => {
-      supabase.removeChannel(channel);
       clearInterval(interval);
     };
-  }, [fetchBroadcastStatus, supabase]);
+  }, [fetchBroadcastStatus]);
 
-  // 3. Obtenção do Token de Viewer quando a live estiver ativa
+  // 3. Obtenção Estável do Token de Viewer (Apenas quando entrar ao vivo e não tiver token ainda)
   useEffect(() => {
-    let isCancelled = false;
-
     if (broadcast?.status === "live") {
+      if (livekitToken || fetchingTokenRef.current) return;
+
+      fetchingTokenRef.current = true;
+
       const getViewerToken = async () => {
         try {
           const res = await fetch("/api/livekit/token", {
@@ -88,13 +84,13 @@ export default function PublicLivePage() {
 
           if (res.ok) {
             const data = await res.json();
-            if (!isCancelled) {
-              setLivekitToken(data.token);
-              setLivekitUrl(data.livekitUrl);
-            }
+            setLivekitToken(data.token);
+            setLivekitUrl(data.livekitUrl);
           }
         } catch (err) {
           console.error("Erro ao obter token de espectador:", err);
+        } finally {
+          fetchingTokenRef.current = false;
         }
       };
 
@@ -102,12 +98,9 @@ export default function PublicLivePage() {
     } else {
       setLivekitToken(null);
       setLivekitUrl(null);
+      fetchingTokenRef.current = false;
     }
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [broadcast?.status, broadcast?.room_name]);
+  }, [broadcast?.status, broadcast?.room_name, livekitToken]);
 
   // 4. Cronômetro da Live
   useEffect(() => {
@@ -129,6 +122,10 @@ export default function PublicLivePage() {
 
     return () => clearInterval(interval);
   }, [broadcast?.status, broadcast?.started_at]);
+
+  const handleDisconnected = useCallback(() => {
+    fetchBroadcastStatus();
+  }, [fetchBroadcastStatus]);
 
   const isLiveActive = broadcast?.status === "live";
 
@@ -173,9 +170,7 @@ export default function PublicLivePage() {
                 serverUrl={livekitUrl}
                 layout={broadcast.layout}
                 title={broadcast.title}
-                onDisconnected={() => {
-                  fetchBroadcastStatus();
-                }}
+                onDisconnected={handleDisconnected}
               />
             </div>
 
@@ -208,7 +203,7 @@ export default function PublicLivePage() {
                 <ViewerCounter count={broadcast.viewer_count} />
 
                 <div className="flex items-center gap-1.5 rounded-full bg-slate-900/80 border border-surface-border px-3 py-1 text-[11px] text-slate-400">
-                  <ShieldCheck className="w-3.5 h-3.5 text-green-400" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Transmissão pública gratuita</span>
                 </div>
               </div>
@@ -221,7 +216,7 @@ export default function PublicLivePage() {
         )}
       </main>
 
-      {/* Footer com link discreto para o Estúdio */}
+      {/* Footer */}
       <footer className="relative z-10 border-t border-surface-border/60 py-6 px-4 sm:px-8 text-center text-xs text-slate-500 bg-surface/30 backdrop-blur-sm">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
           <p>© {new Date().getFullYear()} San Charles — Todos os direitos reservados.</p>

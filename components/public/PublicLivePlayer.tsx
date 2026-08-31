@@ -34,8 +34,8 @@ export function PublicLivePlayer({
   const screenVideoRef = useRef<HTMLVideoElement>(null);
   const cameraVideoRef = useRef<HTMLVideoElement>(null);
   const audioContainerRef = useRef<HTMLDivElement>(null);
+  const onDisconnectedRef = useRef(onDisconnected);
 
-  const [room, setRoom] = useState<Room | null>(null);
   const [connectionState, setConnectionState] = useState<ConnectionState>(
     ConnectionState.Connecting
   );
@@ -46,13 +46,18 @@ export function PublicLivePlayer({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showAutoplayNotice, setShowAutoplayNotice] = useState(true);
 
-  // Conexão WebRTC com a sala LiveKit
+  // Mantém a ref do onDisconnected sempre atualizada sem disparar re-render do useEffect WebRTC
   useEffect(() => {
-    let isCancelled = false;
+    onDisconnectedRef.current = onDisconnected;
+  }, [onDisconnected]);
 
+  // Conexão WebRTC com a sala LiveKit (executada APENAS quando token ou serverUrl mudarem)
+  useEffect(() => {
     if (!token || !serverUrl || serverUrl === "wss://demo.local") {
       return;
     }
+
+    let isCleanedUp = false;
 
     const lkRoom = new Room({
       adaptiveStream: true,
@@ -112,20 +117,22 @@ export function PublicLivePlayer({
     lkRoom.on(RoomEvent.TrackUnsubscribed, detachTrack);
     lkRoom.on(RoomEvent.ConnectionStateChanged, (state) => {
       setConnectionState(state);
-      if (state === ConnectionState.Disconnected && onDisconnected) {
-        onDisconnected();
+      if (state === ConnectionState.Disconnected && onDisconnectedRef.current) {
+        onDisconnectedRef.current();
       }
     });
 
     const connectToRoom = async () => {
       try {
         await lkRoom.connect(serverUrl, token);
-        if (isCancelled) return;
+        if (isCleanedUp) {
+          lkRoom.disconnect();
+          return;
+        }
 
-        setRoom(lkRoom);
         setConnectionState(ConnectionState.Connected);
 
-        // Anexa tracks de participantes que já estavam conectados
+        // Anexa tracks de participantes já conectados
         lkRoom.remoteParticipants.forEach((participant) => {
           participant.trackPublications.forEach((pub) => {
             if (pub.track) {
@@ -141,10 +148,10 @@ export function PublicLivePlayer({
     connectToRoom();
 
     return () => {
-      isCancelled = true;
+      isCleanedUp = true;
       lkRoom.disconnect();
     };
-  }, [token, serverUrl, onDisconnected]);
+  }, [token, serverUrl]);
 
   // Sincronização de volume em tracks de áudio
   useEffect(() => {
@@ -192,8 +199,8 @@ export function PublicLivePlayer({
       {/* Loading de conexão */}
       {connectionState === ConnectionState.Connecting && (
         <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-surface-elevated/90 backdrop-blur-md text-white">
-          <Loader2 className="w-10 h-10 animate-spin text-primary-500 mb-3" />
-          <p className="text-sm font-medium text-slate-300">Conectando à transmissão em tempo real...</p>
+          <Loader2 className="w-10 h-10 animate-spin text-emerald-500 mb-3" />
+          <p className="text-sm font-medium text-slate-300">Conectando à transmissão estável...</p>
         </div>
       )}
 
@@ -247,7 +254,7 @@ export function PublicLivePlayer({
             />
 
             {!hasCameraTrack && (
-              <div className="flex flex-col items-center justify-center text-slate-500 gap-2">
+              <div className="flex flex-col items-center text-slate-500 gap-2">
                 <Camera className="w-12 h-12 stroke-[1.5]" />
                 <p className="text-xs">Aguardando câmera do apresentador...</p>
               </div>
@@ -282,7 +289,7 @@ export function PublicLivePlayer({
               className={cn("h-full w-full object-contain bg-black", !hasScreenTrack && "hidden")}
             />
             {!hasScreenTrack && (
-              <div className="flex flex-col items-center justify-center text-slate-500 gap-2">
+              <div className="flex flex-col items-center text-slate-500 gap-2">
                 <Monitor className="w-12 h-12 stroke-[1.5]" />
                 <p className="text-xs">Aguardando compartilhamento de tela...</p>
               </div>
@@ -301,7 +308,7 @@ export function PublicLivePlayer({
               className={cn("h-full w-full object-cover bg-black", !hasCameraTrack && "hidden")}
             />
             {!hasCameraTrack && (
-              <div className="flex flex-col items-center justify-center text-slate-500 gap-2">
+              <div className="flex flex-col items-center text-slate-500 gap-2">
                 <Camera className="w-12 h-12 stroke-[1.5]" />
                 <p className="text-xs">Aguardando câmera do apresentador...</p>
               </div>
