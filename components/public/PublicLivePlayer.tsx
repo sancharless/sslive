@@ -57,7 +57,6 @@ export function PublicLivePlayer({
     const lkRoom = new Room({
       adaptiveStream: true,
       dynacast: true,
-      autoSubscribe: true,
     });
 
     const attachTrack = (
